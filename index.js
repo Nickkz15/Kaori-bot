@@ -13,6 +13,7 @@ import {
     GUILD_ID,
     ROLE_ID,
     AI_MODEL,
+    GROQ_API_KEY,
     AI_COOLDOWN,
     MAX_MESSAGE_LENGTH,
     MAX_CONCURRENT_REQUESTS,
@@ -303,6 +304,7 @@ client.once(Events.ClientReady, async (bot) => {
 
     console.log('🟢 Sistema de Server Tag ativo.');
     console.log('🧠 Sistema de IA Gemini ativo.');
+    console.log(GROQ_API_KEY ? '🛟 Fallback Groq configurado.' : '⚠️ Fallback Groq não configurado.');
     console.log(`🤖 Modelo: ${AI_MODEL}`);
     console.log('💬 Kaori responderá quando mencionada.');
     console.log('================================');
