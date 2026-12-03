@@ -9,6 +9,7 @@ on:
       - feature/admission-acceptance-panel
       - feature/division-recruitment-panels
       - feature/private-message-archive-r2
+      - feature/gemini-groq-auto-fallback
   workflow_dispatch:
 
 permissions:
@@ -40,6 +41,9 @@ jobs:
           node --check systems/alliedDivisionTickets.js
           node --check commands/allied-divisions.js
           node --check index.js
+          node --check systems/ai.js
+          node --check config/kaori.js
+          node --check tests/ai.test.js
           node --check systems/messageArchive.js
           node --check commands/arquivo.js
 
