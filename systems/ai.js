@@ -557,9 +557,10 @@ async function callGroq({ systemInstruction, history, userMessage, maxTokens, ma
                 body: JSON.stringify({
                     model: GROQ_MODEL || 'openai/gpt-oss-120b',
                     messages,
-                    max_completion_tokens: maxTokens || MAX_OUTPUT_TOKENS || 60,
+                    // GPT-OSS uses a reasoning budget within completion tokens.
+                    max_completion_tokens: Math.max(maxTokens || MAX_OUTPUT_TOKENS || 60, 256),
                     reasoning_effort: 'low',
-                    reasoning_format: 'hidden',
+                    include_reasoning: false,
                     temperature: 0.9
                 })
             }),
