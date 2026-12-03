@@ -313,6 +313,8 @@ export function classifyError(error) {
         (numericStatus !== null && numericStatus >= 500) ||
         statusText === 'unavailable' ||
         message.includes('temporarily unavailable') ||
+        message.includes('indisponível temporariamente') ||
+        message.includes('indisponivel temporariamente') ||
         message.includes('service unavailable') ||
         message.includes('overloaded')
     ) {
@@ -535,7 +537,7 @@ async function callGroq({ systemInstruction, history, userMessage, maxTokens, ma
 
     const started = Date.now();
     try {
-        const messages = [{ role: 'system', content: systemInstruction }];
+        const messages = [];
 
         if (Array.isArray(history)) {
             for (const m of history) {
@@ -545,7 +547,11 @@ async function callGroq({ systemInstruction, history, userMessage, maxTokens, ma
             }
         }
 
-        messages.push({ role: 'user', content: userMessage });
+        // GPT-OSS recommends placing instructions in a user message, not a system role.
+        messages.push({
+            role: 'user',
+            content: `INSTRUÇÕES DE PERSONALIDADE E COMPORTAMENTO:\n${systemInstruction}\n\n${userMessage}`
+        });
 
         const response = await withTimeout(
             fetch('https://api.groq.com/openai/v1/chat/completions', {
