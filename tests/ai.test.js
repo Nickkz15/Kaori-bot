@@ -154,5 +154,7 @@ describe('automatic fallback eligibility', () => {
         assert.equal(classifyError({ code: 'UNAVAILABLE' }).category, 'server');
         assert.equal(classifyError({ code: 'RESOURCE_EXHAUSTED' }).category, 'rate_limit');
         assert.equal(classifyError({ status: '503' }).category, 'server');
+        assert.equal(classifyError(new Error('Gemini indisponível temporariamente')).category, 'server');
+        assert.equal(classifyError(new Error('Gemini indisponivel temporariamente')).category, 'server');
     });
 });
