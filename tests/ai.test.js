@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import {
     extractGeminiText,
     classifyError,
+    isTransientGeminiFailure,
     ensureSendableText
 } from '../systems/ai.js';
 
@@ -132,5 +133,28 @@ describe('Label case fixture (structure)', () => {
         });
         assert.ok(r.text.includes('<@1136275174392614912>'));
         assert.ok(ensureSendableText(r.text).includes('1136275174392614912'));
+    });
+});
+
+
+describe('automatic fallback eligibility', () => {
+    it('uses backup provider for temporary Gemini errors', () => {
+        for (const category of ['empty', 'server', 'network', 'rate_limit', 'unknown']) {
+            assert.equal(isTransientGeminiFailure(category), true, category);
+        }
+    });
+
+    it('does not bypass authentication, invalid requests, or safety blocks', () => {
+        for (const category of ['auth', 'invalid_request', 'safety', 'not_configured']) {
+            assert.equal(isTransientGeminiFailure(category), false, category);
+        }
+    });
+
+    it('classifies string UNAVAILABLE and RESOURCE_EXHAUSTED codes', () => {
+        assert.equal(classifyError({ code: 'UNAVAILABLE' }).category, 'server');
+        assert.equal(classifyError({ code: 'RESOURCE_EXHAUSTED' }).category, 'rate_limit');
+        assert.equal(classifyError({ status: '503' }).category, 'server');
+        assert.equal(classifyError(new Error('Gemini indisponível temporariamente')).category, 'server');
+        assert.equal(classifyError(new Error('Gemini indisponivel temporariamente')).category, 'server');
     });
 });

@@ -9,6 +9,10 @@ export const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
 export const XAI_API_KEY = process.env.XAI_API_KEY || '';
 export const XAI_MODEL = process.env.XAI_MODEL || 'grok-3-mini';
 
+/** Automatic backup provider used when Gemini is temporarily unavailable. */
+export const GROQ_API_KEY = process.env.GROQ_API_KEY || '';
+export const GROQ_MODEL = process.env.GROQ_MODEL || 'openai/gpt-oss-120b';
+
 /**
  * Primary Gemini model. Override via GEMINI_MODEL if needed.
  * Prefer a current Flash-Lite / Flash id available to your API key.
@@ -119,6 +123,8 @@ export default {
     GEMINI_API_KEY,
     XAI_API_KEY,
     XAI_MODEL,
+    GROQ_API_KEY,
+    GROQ_MODEL,
     AI_MODEL,
     AI_REQUEST_TIMEOUT_MS,
     AI_COOLDOWN,
