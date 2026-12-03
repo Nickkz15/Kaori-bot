@@ -559,6 +559,7 @@ async function callGroq({ systemInstruction, history, userMessage, maxTokens, ma
                     messages,
                     max_completion_tokens: maxTokens || MAX_OUTPUT_TOKENS || 60,
                     reasoning_effort: 'low',
+                    reasoning_format: 'hidden',
                     temperature: 0.9
                 })
             }),
