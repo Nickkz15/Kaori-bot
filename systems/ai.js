@@ -7,6 +7,8 @@ import {
     PERSONALITY,
     XAI_API_KEY,
     XAI_MODEL,
+    GROQ_API_KEY,
+    GROQ_MODEL,
     AI_REQUEST_TIMEOUT_MS,
     MAX_REPLY_CHARS
 } from '../config/kaori.js';
@@ -279,26 +281,41 @@ export function extractGeminiText(response) {
 }
 
 export function classifyError(error) {
-    const status =
+    const rawStatus =
         error?.status ??
         error?.statusCode ??
         error?.response?.status ??
         error?.code ??
         null;
 
+    const statusText = String(rawStatus ?? '').toLowerCase();
+    const numericStatus = /^\d+$/.test(statusText) ? Number(statusText) : null;
+    const status = numericStatus ?? rawStatus;
     const message = String(error?.message || error || '').toLowerCase();
+    const code = String(error?.code || '').toLowerCase();
     const name = String(error?.name || '');
 
-    if (status === 401 || status === 403) {
-        return { category: 'auth', retryable: false, status };
+    if (numericStatus === 401 || numericStatus === 403) {
+        return { category: 'auth', retryable: false, status: numericStatus };
     }
-    if (status === 400 || status === 404) {
-        return { category: 'invalid_request', retryable: false, status };
+    if (numericStatus === 400 || numericStatus === 404) {
+        return { category: 'invalid_request', retryable: false, status: numericStatus };
     }
-    if (status === 429) {
+    if (
+        numericStatus === 429 ||
+        statusText.includes('resource_exhausted') ||
+        message.includes('resource exhausted') ||
+        message.includes('resource_exhausted')
+    ) {
         return { category: 'rate_limit', retryable: true, status };
     }
-    if (typeof status === 'number' && status >= 500) {
+    if (
+        (numericStatus !== null && numericStatus >= 500) ||
+        statusText === 'unavailable' ||
+        message.includes('temporarily unavailable') ||
+        message.includes('service unavailable') ||
+        message.includes('overloaded')
+    ) {
         return { category: 'server', retryable: true, status };
     }
     if (
@@ -309,11 +326,18 @@ export function classifyError(error) {
         message.includes('econnrefused') ||
         message.includes('fetch failed') ||
         message.includes('network') ||
-        message.includes('socket')
+        message.includes('socket') ||
+        code.includes('econnreset') ||
+        code.includes('econnrefused') ||
+        code.includes('etimedout')
     ) {
         return { category: 'network', retryable: true, status: status || null };
     }
     return { category: 'unknown', retryable: false, status };
+}
+
+export function isTransientGeminiFailure(category) {
+    return ['empty', 'server', 'network', 'rate_limit', 'unknown'].includes(category);
 }
 
 function sleep(ms) {
@@ -504,6 +528,115 @@ async function callGemini({ contents, systemInstruction, maxOutputTokens, maxCha
     };
 }
 
+async function callGroq({ systemInstruction, history, userMessage, maxTokens, maxChars, messageId, replyMode }) {
+    if (!GROQ_API_KEY) {
+        return { ok: false, category: 'not_configured', text: null, provider: 'groq' };
+    }
+
+    const started = Date.now();
+    try {
+        const messages = [{ role: 'system', content: systemInstruction }];
+
+        if (Array.isArray(history)) {
+            for (const m of history) {
+                if (!m || !isNonEmptyText(m.content)) continue;
+                const role = m.role === 'assistant' || m.role === 'model' ? 'assistant' : 'user';
+                messages.push({ role, content: String(m.content).slice(0, 500) });
+            }
+        }
+
+        messages.push({ role: 'user', content: userMessage });
+
+        const response = await withTimeout(
+            fetch('https://api.groq.com/openai/v1/chat/completions', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    Authorization: `Bearer ${GROQ_API_KEY}`
+                },
+                body: JSON.stringify({
+                    model: GROQ_MODEL || 'openai/gpt-oss-120b',
+                    messages,
+                    max_completion_tokens: maxTokens || MAX_OUTPUT_TOKENS || 60,
+                    reasoning_effort: 'low',
+                    temperature: 0.9
+                })
+            }),
+            Math.min(AI_REQUEST_TIMEOUT_MS || 45000, 20000),
+            'groq'
+        );
+
+        if (!response.ok) {
+            const classified = classifyError({ status: response.status, message: `groq_http_${response.status}` });
+            logAI('error', 'groq_error', {
+                provider: 'groq',
+                category: classified.category,
+                status: response.status,
+                durationMs: Date.now() - started,
+                messageId,
+                replyMode
+            });
+            return {
+                ok: false,
+                category: classified.category,
+                text: null,
+                provider: 'groq',
+                status: response.status
+            };
+        }
+
+        const data = await response.json();
+        const text = data?.choices?.[0]?.message?.content;
+
+        if (!isNonEmptyText(text)) {
+            logAI('warn', 'groq_empty', {
+                provider: 'groq',
+                category: 'empty',
+                durationMs: Date.now() - started,
+                messageId,
+                hasText: false,
+                replyMode
+            });
+            return { ok: false, category: 'empty', text: null, provider: 'groq' };
+        }
+
+        const trimmed = finalizeReply(text.trim(), { maxChars, partial: false });
+        if (!isNonEmptyText(trimmed)) {
+            return { ok: false, category: 'empty', text: null, provider: 'groq' };
+        }
+
+        logAI('info', 'groq_ok', {
+            provider: 'groq',
+            category: 'ok',
+            durationMs: Date.now() - started,
+            messageId,
+            hasText: true,
+            textLen: trimmed.length,
+            fallbackUsed: true,
+            replyMode
+        });
+
+        return { ok: true, category: 'ok', text: trimmed, provider: 'groq' };
+    } catch (error) {
+        const classified = classifyError(error);
+        logAI('error', 'groq_error', {
+            provider: 'groq',
+            category: classified.category,
+            status: classified.status,
+            durationMs: Date.now() - started,
+            messageId,
+            replyMode
+        });
+        return {
+            ok: false,
+            category: classified.category,
+            text: null,
+            provider: 'groq',
+            status: classified.status
+        };
+    }
+}
+
 async function callGrok({ systemInstruction, history, userMessage, maxTokens, maxChars, messageId, replyMode }) {
     if (!XAI_API_KEY) {
         return { ok: false, category: 'not_configured', text: null, provider: 'xai' };
@@ -687,43 +820,54 @@ export async function generateKaoriReply({
         };
     }
 
-    const technicalCategories = new Set([
-        'empty',
-        'server',
-        'network',
-        'rate_limit',
-        'unknown',
-        'auth',
-        'invalid_request'
-    ]);
+    if (isTransientGeminiFailure(geminiResult.category) && GROQ_API_KEY) {
+        const groqResult = await callGroq({
+            systemInstruction,
+            history: recent,
+            userMessage: fullUserText,
+            maxTokens: budget.maxTokens,
+            maxChars: budget.maxChars,
+            messageId,
+            replyMode: budget.mode
+        });
 
-    if (technicalCategories.has(geminiResult.category) && XAI_API_KEY) {
-        const skipFallback =
-            geminiResult.category === 'auth' || geminiResult.category === 'invalid_request';
-
-        if (!skipFallback) {
-            const grokResult = await callGrok({
-                systemInstruction,
-                history: recent,
-                userMessage: fullUserText,
-                maxTokens: budget.maxTokens,
-                maxChars: budget.maxChars,
-                messageId,
+        if (groqResult.ok && isNonEmptyText(groqResult.text)) {
+            const maxMentions = budget.mode === 'extended' ? 3 : 1;
+            let text = finalizeReply(groqResult.text.trim(), { maxChars: budget.maxChars });
+            text = limitDiscordMentions(text, maxMentions);
+            return {
+                text,
+                provider: 'groq',
+                category: groqResult.category,
+                fromContingency: false,
                 replyMode: budget.mode
-            });
+            };
+        }
+    }
 
-            if (grokResult.ok && isNonEmptyText(grokResult.text)) {
-                const maxMentions = budget.mode === 'extended' ? 3 : 1;
-                let text = finalizeReply(grokResult.text.trim(), { maxChars: budget.maxChars });
-                text = limitDiscordMentions(text, maxMentions);
-                return {
-                    text,
-                    provider: 'xai',
-                    category: grokResult.category,
-                    fromContingency: false,
-                    replyMode: budget.mode
-                };
-            }
+    // Keep the pre-existing xAI integration as a tertiary fallback, when configured.
+    if (isTransientGeminiFailure(geminiResult.category) && XAI_API_KEY) {
+        const grokResult = await callGrok({
+            systemInstruction,
+            history: recent,
+            userMessage: fullUserText,
+            maxTokens: budget.maxTokens,
+            maxChars: budget.maxChars,
+            messageId,
+            replyMode: budget.mode
+        });
+
+        if (grokResult.ok && isNonEmptyText(grokResult.text)) {
+            const maxMentions = budget.mode === 'extended' ? 3 : 1;
+            let text = finalizeReply(grokResult.text.trim(), { maxChars: budget.maxChars });
+            text = limitDiscordMentions(text, maxMentions);
+            return {
+                text,
+                provider: 'xai',
+                category: grokResult.category,
+                fromContingency: false,
+                replyMode: budget.mode
+            };
         }
     }
 
@@ -735,7 +879,7 @@ export async function generateKaoriReply({
         messageId,
         hasText: true,
         textLen: text.length,
-        fallbackUsed: Boolean(XAI_API_KEY),
+        fallbackUsed: Boolean(GROQ_API_KEY || XAI_API_KEY),
         replyMode: budget.mode
     });
 
