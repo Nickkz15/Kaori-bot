@@ -10,7 +10,7 @@ A Kaori mantém o Gemini como provedor principal. Quando a resposta do Gemini fa
 
 A Groq só é chamada para falhas transitórias: resposta vazia, indisponibilidade/erro de servidor, falha de rede, timeout ou limite de requisições. Erros de autenticação/configuração, requisições inválidas e bloqueios de segurança do Gemini não são mascarados por outro modelo.
 
-A requisição da Groq mantém a personalidade da Kaori, o contexto recente da conversa e as instruções de tamanho/menções. O raciocínio do GPT-OSS não é incluído na mensagem enviada ao Discord.
+A requisição da Groq mantém a personalidade da Kaori, o contexto recente da conversa e as instruções de tamanho/menções. Como a documentação dos modelos de raciocínio recomenda evitar mensagens com papel `system`, as instruções de personalidade são incorporadas à mensagem final do usuário. O raciocínio do GPT-OSS não é incluído na mensagem enviada ao Discord.
 
 ## Configuração na Railway
 
@@ -29,7 +29,7 @@ Console: https://console.groq.com/keys
 - Modelo padrão: `openai/gpt-oss-120b`.
 - Contexto: 131.072 tokens.
 - Limite máximo de saída publicado para o modelo: 65.536 tokens.
-- A Groq publica um plano Free com limites por modelo. A tabela consultada lista para GPT-OSS 120B 30 requisições/minuto, 1.000/dia, 8.000 tokens/minuto e 200.000 tokens/dia. Os limites reais da organização devem ser conferidos na página **Limits** do GroqCloud, pois podem variar e o provedor pode alterá-los.
+- A tabela oficial de limites publica para GPT-OSS 120B: 30 requisições/minuto, 1.000/dia, 8.000 tokens/minuto e 200.000 tokens/dia na tabela Free Plan. A própria documentação ressalta que os valores são um resumo e que os limites exatos da organização devem ser conferidos na página **Limits** do GroqCloud, pois podem variar e o provedor pode alterá-los.
 
 O plano gratuito não é ilimitado. Quando a Groq atingir a própria cota, o fluxo ainda tenta xAI se estiver configurado; caso contrário, usa a contingência local da Kaori.
 
